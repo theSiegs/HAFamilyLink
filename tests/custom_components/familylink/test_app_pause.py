@@ -102,6 +102,7 @@ async def pause_services(hass):
         client=SimpleNamespace(),
         data={"children_data": [{"child_id": CHILD, "apps": copy.deepcopy(APPS)}]},
         async_request_refresh=AsyncMock(),
+        async_update_listeners=lambda: None,
     )
     _fake_google(coordinator)
     await async_setup_app_pause_services(hass, coordinator)

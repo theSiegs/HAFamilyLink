@@ -11,6 +11,10 @@
 					"strict_mode": "Anti-contournement (Home Assistant fait respecter les limites)",
 					"strict_mode_rules": "Règles anti-contournement",
 					"lock_keeps_allowed_apps": "Verrouillage : garder accessibles les apps toujours autorisées",
+					"app_usage_per_child": "Capteurs d'utilisation d'app par enfant",
+					"app_usage_per_device": "Capteurs d'utilisation d'app par TV ou montre",
+					"app_usage_pinned": "Apps qui ont toujours un capteur d'utilisation",
+					"app_usage_excluded": "Apps qui n'ont jamais de capteur d'utilisation",
 					"allowed_users": "Utilisateurs autorisés à piloter Family Link"
 				},
 				"data_description": {
@@ -19,6 +23,10 @@
 					"strict_mode": "Comble une faille côté Google que beaucoup d'enfants savent exploiter : depuis l'application Family Link ou l'interface Google, un enfant supervisé peut s'ajouter un bonus de temps, déverrouiller un appareil sans temps restant, ou désactiver le coucher et la limite du jour. Avec l'anti-contournement, Home Assistant devient le seul point de contrôle : à chaque mise à jour, il annule ces changements et rétablit ce que vous avez défini. ATTENTION : tant qu'il est actif, tout changement fait dans l'application Family Link est annulé, même par un parent. Les réglages se font depuis Home Assistant. Pour redonner la main à Family Link, coupez l'interrupteur anti-contournement de l'enfant (Strict mode) : il reflète cette option, changer l'un met l'autre à jour.",
 					"strict_mode_rules": "Ce que Home Assistant protège : sur ces points, tout changement fait depuis Family Link est annulé. Rien n'est activé de force, l'état choisi dans Home Assistant fait référence. Décochez une règle pour pouvoir la modifier depuis Family Link. Détails dans le README.",
 					"lock_keeps_allowed_apps": "Activé : un appareil verrouillé depuis Home Assistant laisse l'enfant ouvrir les apps marquées « toujours autorisées » dans Family Link, via le bouton « Applications disponibles » de l'écran de verrouillage (comme le fait l'app Family Link quand son réglage d'écran de verrouillage est coché). Désactivé : verrouillage complet, appels d'urgence seulement.",
+					"app_usage_per_child": "Combien des apps les plus utilisées par un enfant sur les 30 derniers jours ont un capteur des minutes utilisées aujourd'hui (pour un graphique d'utilisation par heure). 0 pour aucun.",
+					"app_usage_per_device": "Pareil pour chaque appareil sans limites de temps, comme une Google TV ou une montre, en ne comptant que l'utilisation sur cet appareil. 0 pour aucun.",
+					"app_usage_pinned": "Noms de paquet (par exemple com.google.android.youtube) qui ont un capteur pour chaque enfant, quelle que soit leur utilisation.",
+					"app_usage_excluded": "Noms de paquet exclus du classement. Les launchers et écrans système sont toujours exclus. Un capteur déjà ajouté reste : désactivez-le pour le retirer.",
 					"allowed_users": "Laisser vide pour que tous les utilisateurs de Home Assistant puissent utiliser les boutons, interrupteurs et réglages Family Link (par défaut). Dès que des utilisateurs sont cochés, seuls eux et les administrateurs le peuvent : le compte non administrateur d'un enfant est refusé sur chaque bouton, interrupteur, limite, horaire et liste Family Link, et sur les actions familylink.*. Les automatisations et les scripts lancés par Home Assistant lui-même ne sont pas concernés. Donnez à l'enfant un compte non administrateur : un administrateur peut modifier cette option."
 				}
 			}

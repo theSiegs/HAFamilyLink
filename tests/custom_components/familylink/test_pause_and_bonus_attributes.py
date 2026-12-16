@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 from datetime import datetime
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from custom_components.familylink.binary_sensor import DailyLimitReachedBinarySensor
 from custom_components.familylink.client.api import FamilyLinkClient
-from custom_components.familylink.coordinator import FamilyLinkDataUpdateCoordinator
 from custom_components.familylink.sensor import (
     ActiveBonusSensor,
     DailyLimitDeviceSensor,
@@ -139,11 +138,13 @@ async def _parse(body) -> dict:
 
 async def test_any_bonus_on_the_device_is_read_with_its_grant_time() -> None:
     """Whoever granted it (this integration or the Family Link app), the override is the same."""
-    device = await _parse(_applied_limits(_bonus_override(str(GRANTED_MS), "1800")))
+    # Granted just now: Google ends a bonus at its grant time plus its duration (#255)
+    granted_ms = int(time.time() * 1000)
+    device = await _parse(_applied_limits(_bonus_override(str(granted_ms), "1800")))
 
     assert device["bonus_minutes"] == 30
     assert device["bonus_override_id"] == "bonus-1"
-    assert device["bonus_granted_ms"] == GRANTED_MS
+    assert device["bonus_granted_ms"] == granted_ms
 
 
 async def test_no_bonus_no_grant_time() -> None:
@@ -151,51 +152,3 @@ async def test_no_bonus_no_grant_time() -> None:
 
     assert device["bonus_minutes"] == 0
     assert device["bonus_granted_ms"] is None
-
-
-def _reset_coordinator(override_id: str | None, cancelled: int, single_ok: bool = True):
-    coordinator = FamilyLinkDataUpdateCoordinator.__new__(FamilyLinkDataUpdateCoordinator)
-    coordinator.client = SimpleNamespace(
-        async_cancel_all_time_bonuses=AsyncMock(return_value=cancelled),
-        async_cancel_time_bonus=AsyncMock(return_value=single_ok),
-    )
-    coordinator.data = _coordinator({"bonus_override_id": override_id}).data
-    coordinator.async_request_refresh = AsyncMock()
-    # A bonus strict mode protects on the phone, given from Home Assistant
-    coordinator._ha_bonus_until = {PHONE: 1.0}
-    coordinator._save_strict_intents = MagicMock()
-    return coordinator
-
-
-async def test_reset_bonus_cancels_every_bonus_of_the_day() -> None:
-    coordinator = _reset_coordinator("b-2", cancelled=2)
-
-    assert await coordinator.async_reset_bonus(CHILD, PHONE) == 2
-
-    coordinator.client.async_cancel_all_time_bonuses.assert_awaited_once_with(device_id=PHONE, account_id=CHILD)
-    coordinator.client.async_cancel_time_bonus.assert_not_awaited()
-    coordinator.async_request_refresh.assert_awaited_once()
-    # The parent took the bonus back: strict mode no longer protects one
-    assert PHONE not in coordinator._ha_bonus_until
-
-
-async def test_reset_bonus_falls_back_to_the_reported_bonus() -> None:
-    coordinator = _reset_coordinator("b-2", cancelled=0)
-
-    assert await coordinator.async_reset_bonus(CHILD, PHONE) == 1
-
-    coordinator.client.async_cancel_time_bonus.assert_awaited_once_with(override_id="b-2", account_id=CHILD)
-
-
-async def test_reset_bonus_raises_when_the_reported_bonus_stays() -> None:
-    coordinator = _reset_coordinator("b-2", cancelled=0, single_ok=False)
-
-    with pytest.raises(HomeAssistantError):
-        await coordinator.async_reset_bonus(CHILD, PHONE)
-
-
-async def test_reset_bonus_without_a_bonus_is_zero() -> None:
-    coordinator = _reset_coordinator(None, cancelled=0)
-
-    assert await coordinator.async_reset_bonus(CHILD, PHONE) == 0
-    assert PHONE in coordinator._ha_bonus_until

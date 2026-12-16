@@ -6,9 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Fork only] - theSiegs/HAFamilyLink, on top of 2.9.0rc3
+## [Fork only] - theSiegs/HAFamilyLink, on top of 2.10.2rc1
 
-Not in upstream; kept on the fork's `ha/combined-next-2` branch.
+Not in upstream; kept on the fork's `ha/combined-next-4` branch. What upstream took since 2.9.0 (`reset_bonus` #273, `paused_apps` and `resume_app` keeping a parent's change #256, translated entity names #271) is listed under upstream's versions below.
 
 ### Added
 - **App icons** - Each app in the `apps` attribute of the daily screen time sensors (per child and per device) now has an `icon_url` when Google provides one (the app's Play Store icon), and the top app sensors show the app's icon as their picture with an `icon_url` attribute. Dashboards can show real app icons next to usage.
@@ -20,17 +20,9 @@ Not in upstream; kept on the fork's `ha/combined-next-2` branch.
 - **Blueprint: block an app after some minutes a day** - For a Google TV, where Google ignores app limits but a block works. Family Link blocks the app for the child, so on every device of the child until the unblock time.
 - **Web filter: allow all sites** - `select.<child>_web_filter` and `set_filter_level` (2.3.2) gain the third mode of the app, "Allow all sites" (`all_sites`, no filter; Google reads it back as `allowByDefault`), also on the Family Link card's web tab. The select shows the mode just set when Google still answers with the previous one right after the change, and a refused change fails with an error.
 - **Delete old devices** - A device Google no longer lists (a reset phone, an emulator used once) can be deleted on its device page. A device still listed would come back, so it can't be.
-- **`reset_bonus` action** - Ends every bonus of the day on one device, as the device's Reset Bonus button does (bonuses added in the Family Link app too). Target any Family Link entity of the device, the button included, or pass `device_id`. Returns `cancelled`, the number of bonuses ended. Like the button, it tells strict mode the Home Assistant bonus was taken back.
-- **Paused apps on the apps with time limits sensor** - `paused_apps` lists each app `pause_app` paused for the child: `package`, `prior` (the setting `resume_app` puts back) and `pause_intact`, false once a parent changed the app's setting in the Family Link app.
-- **When a bonus was granted** - `bonus_granted_at` on the Active Bonus sensor, in local time, for a bonus from Home Assistant or the Family Link app. Google reports no end time: bonus minutes count down only while the device is used.
-
-### Changed
-- **`resume_app` keeps a parent's change** - It reads each app's current setting from Google and restores the saved one only while the app is still at the pause limit. A limit, unlimited time or no limit set in the Family Link app since the pause is kept and the saved setting dropped. The response gives each app in `results` as `restored`, `kept_current` (values in `kept_current`) or `not_paused`; when the current settings can't be read, the saved setting is restored as before and a warning logged (`current_state_read: false`). A new pause after such a change saves the parent's setting.
-- **Daily Limit Reached always names its child and device** - `child_id`, `device_id` and `device_name` stay on the sensor when Google returns no time data for the device.
+- **When a bonus was granted** - `bonus_granted_at` on the Active Bonus sensor, in local time, for a bonus from Home Assistant or the Family Link app. Google ends a bonus that long after it was granted (#255).
 
 ### Fixed
-- **A pause right after a resume no longer saves the pause itself** - `pause_app` reads the app's current setting from Google before saving it, as `resume_app` does. Right after a resume the integration's own data can still show the 1-minute pause; saving that as the setting to come back to left the app at 1 minute after the next resume, with no record of the pause.
-- **Entity names no longer repeat the child or device name** - A new install named entities such as `sensor.alex_family_link_alex_battery_level` (the per-device battery sensor too). The child and device entities now take the device name in front once, and follow a device renamed in Home Assistant. Existing entity ids are kept; only the friendly names get shorter.
 - **No warning every minute for a child without a location device** - With location tracking on, a child whose devices don't share location (Google returns no location for them) logged "Invalid location array" at every refresh. That is now a debug message and the tracker stays unknown; a location Google does return in an unexpected shape is still logged as a warning.
 - **On a failed apps fetch the device names and the time Google last got usage are kept** - The fallback to the cached data named the devices by their raw id and dropped `data_updated` until the next good fetch.
 

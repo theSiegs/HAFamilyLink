@@ -1809,8 +1809,7 @@ class ActiveBonusSensor(CoordinatorEntity, SensorEntity):
 						bonus_mins = time_data.get("bonus_minutes") or 0
 						attributes["has_bonus"] = bonus_mins > 0
 						attributes["bonus_granted_minutes"] = time_data.get("bonus_granted_minutes", 0)
-						# Google reports when a bonus was granted, not when it ends:
-						# bonus minutes count down only while the device is used
+						# When the bonus was granted: Google ends it that long after (#255)
 						granted_ms = time_data.get("bonus_granted_ms")
 						attributes["bonus_granted_at"] = (
 							dt_util.as_local(dt_util.utc_from_timestamp(granted_ms / 1000)).isoformat()

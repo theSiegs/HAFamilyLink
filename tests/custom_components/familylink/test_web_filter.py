@@ -63,7 +63,8 @@ def test_the_select_shows_the_mode_read_with_the_site_lists() -> None:
 
     assert select.unique_id == f"{DOMAIN}_{CHILD}_web_filter"
     assert select.has_entity_name
-    assert select.name == "Web Filter"
+    # The display name comes from translations/<lang>.json (#271)
+    assert select.translation_key == "web_filter"
     assert select.available
     assert select.current_option == "Try to block explicit sites"
     assert select.extra_state_attributes == {"child_id": CHILD, "child_name": "Alex", "filter_level": "safeSites"}

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 import logging
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -112,6 +113,33 @@ def async_prune_entities(
 		if entity_id:
 			_LOGGER.debug("Removing unsupported entity %s (%s)", entity_id, unique_id)
 			registry.async_remove(entity_id)
+
+
+# Entities of fork-only features that were dropped: the per-app usage sensors
+# (sensor ``..._app_usage_<package>``), the device last activity sensor and the
+# per-child app usage event. Matched on the unique id so their registry entries
+# go away on update instead of staying as orphans.
+_DROPPED = (
+	("sensor", re.compile(rf"^{DOMAIN}_\d+_(?:.+_)?app_usage_.+$")),
+	("sensor", re.compile(rf"^{DOMAIN}_\d+_.+_last_activity$")),
+	("event", re.compile(rf"^{DOMAIN}_\d+_app_usage_event$")),
+)
+
+
+def async_remove_dropped_entities(hass: HomeAssistant, entry_id: str) -> int:
+	"""Remove this entry's entities of the dropped fork features; return how many."""
+	registry = er.async_get(hass)
+	removed = 0
+	for entity in list(er.async_entries_for_config_entry(registry, entry_id)):
+		if entity.platform != DOMAIN:
+			continue
+		if any(entity.domain == domain and pattern.match(entity.unique_id) for domain, pattern in _DROPPED):
+			_LOGGER.debug("Removing dropped entity %s (%s)", entity.entity_id, entity.unique_id)
+			registry.async_remove(entity.entity_id)
+			removed += 1
+	if removed:
+		_LOGGER.info("Removed %d entities of dropped features (app usage, last activity)", removed)
+	return removed
 
 
 def ensure_child_device(hass: HomeAssistant, coordinator: Any, entry_id: str, child_id: str, child_name: str) -> str:

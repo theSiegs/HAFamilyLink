@@ -11,10 +11,6 @@
 					"strict_mode": "Tamper protection (Home Assistant enforces the limits)",
 					"strict_mode_rules": "Tamper protection rules",
 					"lock_keeps_allowed_apps": "Lock: keep the always allowed apps reachable",
-					"app_usage_per_child": "App usage sensors per child",
-					"app_usage_per_device": "App usage sensors per TV or watch",
-					"app_usage_pinned": "Apps that always get a usage sensor",
-					"app_usage_excluded": "Apps that never get a usage sensor",
 					"allowed_users": "Users allowed to control Family Link"
 				},
 				"data_description": {
@@ -23,10 +19,6 @@
 					"strict_mode": "Closes a gap on Google's side that many children know how to use: from the Family Link app or the Google interface, a supervised child can add a time bonus, unlock a device that has no time left, or switch bedtime and the daily limit off. With tamper protection, Home Assistant becomes the single point of control: after every refresh it undoes those changes and restores what you set. WARNING: while it is on, any change made in the Family Link app is undone, even by a parent. Settings are made from Home Assistant. To hand control back to Family Link, turn the child's tamper protection switch (Strict mode) off: it mirrors this option, changing one updates the other.",
 					"strict_mode_rules": "What Home Assistant protects: on these points, any change made from Family Link is undone. Nothing is switched on by force, the state chosen in Home Assistant is the reference. Untick a rule to be able to change it from Family Link. Details in the README.",
 					"lock_keeps_allowed_apps": "On: a device locked from Home Assistant lets the child open the apps marked \"always allowed\" in Family Link, through the \"Available apps\" button of the lock screen (as the Family Link app does when its lock screen setting is ticked). Off: full lock, emergency calls only.",
-					"app_usage_per_child": "How many of the apps a child used most over the last 30 days get a sensor of the minutes used today (for a usage-by-hour graph). 0 for none.",
-					"app_usage_per_device": "The same for each device that takes no time limits, such as a Google TV or a watch, counting only the use on that device. 0 for none.",
-					"app_usage_pinned": "Package names (for example com.google.android.youtube) given a sensor for every child, whatever their use.",
-					"app_usage_excluded": "Package names left out of the ranking. Launchers and system screens are always left out. A sensor already added stays: disable it to drop it.",
 					"allowed_users": "Leave empty to let every Home Assistant user use the Family Link buttons, switches and settings (the default). Once you tick users here, only they and the administrators can: a child's non-administrator account is refused on every Family Link button, switch, limit, time and select, and on the familylink.* actions. Automations and scripts started by Home Assistant itself are not affected. Give the child a non-administrator account: an administrator can change this option."
 				}
 			}

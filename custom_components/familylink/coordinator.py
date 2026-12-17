@@ -63,7 +63,6 @@ from .strict_mode import (
 	snapshot_policies,
 	snapshot_values,
 )
-from .usage_tracker import UsageGrowthTracker
 
 # A fetch error is bridged with the last good data for this long, no more
 LAST_KNOWN_DATA_MAX_AGE = timedelta(minutes=15)
@@ -192,9 +191,6 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 		# Google Play settings (#239): same pace, same handling of a failed read
 		self._play_settings: dict[str, tuple[float, dict[str, Any] | None]] = {}  # child_id -> (read at, settings)
 		self._play_settings_warned: set[str] = set()
-		# Apps whose usage grew since the last refresh, for the app usage event (event.py)
-		self._usage_growth = UsageGrowthTracker()
-		self._usage_refresh = 0  # tells one refresh's growth from the next one's
 
 		# Strict mode: Home Assistant reverts restriction changes made from the
 		# Family Link side (see strict_mode.py). The default and the rule set
@@ -553,7 +549,6 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 			for device in child_data["devices"]:
 				self._devices[f"{child_data['child_id']}_{device['id']}"] = device
 
-		self._usage_growth.retain({child["child_id"] for child in children_data})
 		_LOGGER.debug("Successfully updated all Family Link data")
 		return {
 			"family_members": family_members,
@@ -950,8 +945,6 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 
 		websites = await websites_read
 		play_settings = await play_read
-		usage_grew = self._usage_growth.update(child_id, screen_time, dt_util.utcnow())
-		self._usage_refresh += 1
 
 		# Store data for this child
 		child_data = {
@@ -962,8 +955,6 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 			"time_limit_fresh": time_limit_fresh,
 			"applied_limits_fresh": applied_limits_fresh,
 			"screen_time": screen_time,
-			"usage_grew": usage_grew,
-			"usage_refresh": self._usage_refresh,
 			"location": location,
 			"contact_restriction": contact_restriction,
 			"device_batteries": device_batteries,

@@ -14,10 +14,8 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util, slugify
 
@@ -32,12 +30,6 @@ from .const import (
 )
 from .client.api import FamilyLinkClient
 from .app_pause import pause_intact
-from .app_usage import (
-    AppUsageSettings,
-    app_usage_unique_id,
-    parse_app_usage_unique_id,
-    top_packages,
-)
 from .coordinator import FamilyLinkDataUpdateCoordinator
 from .devices import async_prune_entities, device_supports, ensure_child_device, via_child
 from .schedules import WINDOW_BEDTIME, describe_time_at, next_scheduled_window
@@ -152,95 +144,10 @@ async def async_setup_entry(
                     entities.append(entity)
                 else:
                     prune.append(entity.unique_id)
-            # Every device checks in with Google, whatever it supports
-            entities.append(FamilyLinkDeviceLastActivitySensor(coordinator, child_id, child_name, device_id, device_name))
 
     async_prune_entities(hass, "sensor", prune)
-
-    # App usage sensors: the apps used most, added as the data shows them. One
-    # that was added once stays (restored from the registry), also when it falls
-    # out of the ranking, so its statistics keep a sensor. Disable one to drop
-    # it: a deleted one comes back while its app ranks.
-    settings = AppUsageSettings.from_options(entry.options)
-    known_app_usage: set[str] = set()
-    remembered = {
-        parsed
-        for entity in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
-        if entity.domain == "sensor" and (parsed := parse_app_usage_unique_id(entity.unique_id))
-    }
-
-    def _add_app_usage_sensors() -> None:
-        if new := new_app_usage_sensors(coordinator, known_app_usage, remembered, settings):
-            async_add_entities(new)
-
-    entities.extend(new_app_usage_sensors(coordinator, known_app_usage, remembered, settings))
-    entry.async_on_unload(coordinator.async_add_listener(_add_app_usage_sensors))
-
     _LOGGER.debug(f"Created {len(entities)} total sensor entities")
     async_add_entities(entities)
-
-
-class FamilyLinkDeviceLastActivitySensor(CoordinatorEntity, SensorEntity):
-    """When Google last heard from a device (its lastActivityTimeMillis).
-
-    Google sets it when the device checks in, which is not the same as the child
-    using it: seen live, it matched the minute school time started on a phone.
-    It tells a device that is on and connected from one that has gone quiet.
-    """
-
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:clock-check-outline"
-
-    def __init__(
-        self,
-        coordinator: FamilyLinkDataUpdateCoordinator,
-        child_id: str,
-        child_name: str,
-        device_id: str,
-        device_name: str,
-    ) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator)
-        self._child_id = child_id
-        self._device_id = device_id
-        self._device_name = device_name
-        self._attr_unique_id = f"{DOMAIN}_{child_id}_{device_id}_last_activity"
-        self._attr_has_entity_name = True
-        self._attr_name = "Last Activity"
-
-    @property
-    def device_info(self) -> DeviceInfo:
-        """Link this sensor to the device."""
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"{self._child_id}_{self._device_id}")},
-            name=self._device_name,
-            manufacturer="Google",
-            model="Family Link Device",
-            **via_child(self.coordinator, self._child_id),
-        )
-
-    def _device(self) -> dict[str, Any] | None:
-        for child_data in (self.coordinator.data or {}).get("children_data", []):
-            if child_data.get("child_id") == self._child_id:
-                for device in child_data.get("devices", []):
-                    if device.get("id") == self._device_id:
-                        return device
-        return None
-
-    @property
-    def native_value(self) -> datetime | None:
-        """The last check-in, None when Google gave none."""
-        millis = (self._device() or {}).get("last_activity")
-        try:
-            return dt_util.utc_from_timestamp(int(millis) / 1000)
-        except (TypeError, ValueError, OverflowError, OSError):
-            return None
-
-    @property
-    def available(self) -> bool:
-        """Available while the device is in the data."""
-        return self.coordinator.last_update_success and self._device() is not None
 
 
 class FamilyLinkDeviceDailyScreenTimeSensor(CoordinatorEntity, SensorEntity):
@@ -1966,181 +1873,3 @@ class FamilyLinkBatteryLevelSensor(ChildDataMixin, CoordinatorEntity, SensorEnti
 			attrs["last_update"] = location["timestamp_iso"]
 
 		return attrs
-
-
-def new_app_usage_sensors(
-	coordinator: FamilyLinkDataUpdateCoordinator,
-	known: set[str],
-	remembered: set[tuple[str, str | None, str]],
-	settings: AppUsageSettings | None = None,
-) -> list[FamilyLinkAppUsageSensor]:
-	"""The app usage sensors that are not there yet: the pinned and top apps, and the ones added earlier.
-
-	`known` holds the unique ids already created and is updated. `remembered` is
-	(child id, device id or None, package) of sensors found in the registry.
-	"""
-	settings = settings or AppUsageSettings()
-	created: list[FamilyLinkAppUsageSensor] = []
-	for child_data in (coordinator.data or {}).get("children_data", []):
-		child_id = child_data["child_id"]
-		child_name = child_data["child_name"]
-		screen_time = child_data.get("screen_time") or {}
-		devices = {device["id"]: device for device in child_data.get("devices", []) if device.get("id")}
-
-		wanted: list[tuple[str | None, str]] = [(None, package) for package in sorted(settings.pinned)]
-		wanted.extend(
-			(None, package)
-			for package in top_packages(screen_time.get("app_totals"), settings.per_child, settings.excluded)
-		)
-		for device_id, device in devices.items():
-			# A TV (or a watch) takes no time limits, so its apps are the ones nothing else limits
-			if device.get("capabilities") and not device_supports(device, *CAPS_TIME_LIMIT):
-				totals = (screen_time.get("device_app_totals") or {}).get(device_id)
-				wanted.extend(
-					(device_id, package)
-					for package in top_packages(totals, settings.per_device, settings.excluded)
-				)
-		wanted.extend((device_id, package) for child, device_id, package in sorted(remembered, key=str) if child == child_id)
-
-		for device_id, package in wanted:
-			unique_id = app_usage_unique_id(child_id, package, device_id)
-			if unique_id in known or (device_id and device_id not in devices):
-				continue
-			known.add(unique_id)
-			device = devices.get(device_id) if device_id else None
-			created.append(FamilyLinkAppUsageSensor(
-				coordinator, child_id, child_name, package,
-				device_id=device_id, device_name=device.get("name", "Unknown Device") if device else None,
-			))
-	return created
-
-
-class FamilyLinkAppUsageSensor(ChildDataMixin, CoordinatorEntity, RestoreEntity, SensorEntity):
-	"""Minutes one app was used today, by a child or on one device.
-
-	It counts up through the day and starts again at midnight. With the
-	total_increasing state class, Home Assistant keeps long-term statistics of
-	it: a statistics graph with the `change` type and a one-hour period shows the
-	minutes added per hour, in the hour Google received them (see app_usage.py).
-
-	Home Assistant reads a drop of 10% or more as a new count, so a value that
-	went down during the day (an app briefly missing from Google's answer) would
-	be counted again when it comes back. The value never goes down within a day:
-	it keeps the day's highest, also across a restart.
-	"""
-
-	_attr_has_entity_name = True
-	_attr_device_class = SensorDeviceClass.DURATION
-	_attr_native_unit_of_measurement = UnitOfTime.MINUTES
-	_attr_state_class = SensorStateClass.TOTAL_INCREASING
-	_attr_icon = "mdi:chart-timeline-variant"
-
-	def __init__(
-		self,
-		coordinator: FamilyLinkDataUpdateCoordinator,
-		child_id: str,
-		child_name: str,
-		package: str,
-		device_id: str | None = None,
-		device_name: str | None = None,
-	) -> None:
-		"""Initialize the sensor."""
-		super().__init__(coordinator=coordinator, child_id=child_id, child_name=child_name)
-		self._package = package
-		self._device_id = device_id
-		self._device_name = device_name
-		self._day: Any = None
-		self._minutes: float | None = None
-		title, self._attr_entity_picture = _app_details(self._get_child_data()).get(package, (package, None))
-		self._attr_unique_id = app_usage_unique_id(child_id, package, device_id)
-		# The device name comes first: the child's hub, or the child's own copy
-		# of the device (a TV several children use is one device per child)
-		self._attr_name = f"{title} usage today"
-		self._update_minutes()
-
-	@property
-	def device_info(self) -> DeviceInfo:
-		"""The child, or the device the app is used on."""
-		if not self._device_id:
-			return super().device_info
-		return DeviceInfo(
-			identifiers={(DOMAIN, f"{self._child_id}_{self._device_id}")},
-			name=self._device_name,
-			manufacturer="Google",
-			model="Family Link Device",
-			**via_child(self.coordinator, self._child_id),
-		)
-
-	async def async_added_to_hass(self) -> None:
-		"""Start from the value saved before a restart, if it is today's."""
-		await super().async_added_to_hass()
-		last = await self.async_get_last_state()
-		if last is None or self._day is None:
-			return
-		try:
-			saved = float(last.state)
-		except (TypeError, ValueError):
-			return
-		if dt_util.as_local(last.last_changed).date() == self._day and saved > (self._minutes or 0):
-			self._minutes = saved
-
-	def _handle_coordinator_update(self) -> None:
-		self._update_minutes()
-		super()._handle_coordinator_update()
-
-	def _screen_time(self) -> dict[str, Any] | None:
-		child_data = self._get_child_data()
-		return (child_data or {}).get("screen_time") or None
-
-	def _update_minutes(self) -> None:
-		"""Today's minutes, never lower than earlier today; a new day starts over."""
-		screen_time = self._screen_time()
-		if screen_time is None:
-			return
-		if self._device_id:
-			on_device = (screen_time.get("device_screen_time") or {}).get(self._device_id) or {}
-			seconds = (on_device.get("app_breakdown") or {}).get(self._package, 0)
-		else:
-			seconds = (screen_time.get("app_breakdown") or {}).get(self._package, 0)
-		minutes = round(seconds / 60, 1)
-		day = screen_time.get("date")
-		if day == self._day and self._minutes is not None:
-			minutes = max(minutes, self._minutes)
-		self._day = day
-		self._minutes = minutes
-
-	@property
-	def native_value(self) -> float | None:
-		"""Minutes used today, 0 for an app not used yet today."""
-		if self._screen_time() is None:
-			return None
-		return self._minutes
-
-	@property
-	def available(self) -> bool:
-		"""Available while the child's screen time data is."""
-		return self.coordinator.last_update_success and self._screen_time() is not None
-
-	@property
-	def extra_state_attributes(self) -> dict[str, Any]:
-		"""The package, the seven days before today, and for a child's sensor the minutes per device."""
-		attributes: dict[str, Any] = {"package": self._package}
-		screen_time = self._screen_time()
-		if not screen_time:
-			return attributes
-		if "app_week_totals" in screen_time:
-			if self._device_id:
-				week = (screen_time.get("device_app_week_totals") or {}).get(self._device_id) or {}
-			else:
-				week = screen_time.get("app_week_totals") or {}
-			attributes["last_7_days_minutes"] = round(week.get(self._package, 0) / 60, 1)
-		if not self._device_id:
-			names = screen_time.get("device_names") or {}
-			per_device = {
-				names.get(item["device_id"], item["device_id"]): round(item["seconds"] / 60, 1)
-				for item in screen_time.get("app_device_usage") or []
-				if item.get("package") == self._package and item.get("seconds")
-			}
-			if per_device:
-				attributes["by_device"] = per_device
-		return attributes

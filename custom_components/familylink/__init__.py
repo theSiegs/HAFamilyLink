@@ -56,7 +56,7 @@ from .const import (
 from .app_pause import async_remove_app_pause_services, async_setup_app_pause_services
 from .card import async_register_card
 from .coordinator import LAST_DATA_STORE_VERSION, FamilyLinkDataUpdateCoordinator
-from .devices import child_of_device, devices_not_listed_yet, time_limit_device_ids
+from .devices import async_remove_dropped_entities, child_of_device, devices_not_listed_yet, time_limit_device_ids
 from .permissions import async_register_guarded_service
 from .website_services import async_remove_website_services, async_setup_website_services
 from .exceptions import FamilyLinkException, NetworkError
@@ -64,7 +64,7 @@ from .schedules import bedtime_start_from_ha, parse_time_string
 
 _LOGGER = logging.getLogger(LOGGER_NAME)
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.DEVICE_TRACKER, Platform.EVENT, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH, Platform.SELECT, Platform.TIME]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.DEVICE_TRACKER, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH, Platform.SELECT, Platform.TIME]
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -313,6 +313,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 		# Add options update listener
 		entry.async_on_unload(entry.add_update_listener(async_options_updated))
+
+		# The app usage sensors, last activity sensors and app usage event were
+		# dropped: clear what an earlier version left in the registry
+		async_remove_dropped_entities(hass, entry.entry_id)
 
 		# Forward setup to platforms
 		await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

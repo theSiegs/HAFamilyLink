@@ -323,7 +323,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 				hass, coordinator._async_enforce_strict_mode(coordinator.data), "familylink strict mode first pass"
 			)
 
-		_reload_for_new_devices(hass, entry, coordinator)
+		_reload_for_new_devices(hass, entry, coordinator, restored=bool(restored))
 
 		# Register services
 		await async_setup_services(hass, coordinator)
@@ -355,16 +355,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 		raise ConfigEntryNotReady(f"Unexpected error: {err}") from err
 
 
-def _reload_for_new_devices(hass: HomeAssistant, entry: ConfigEntry, coordinator: FamilyLinkDataUpdateCoordinator) -> None:
+def _reload_for_new_devices(
+	hass: HomeAssistant, entry: ConfigEntry, coordinator: FamilyLinkDataUpdateCoordinator, restored: bool = False
+) -> None:
 	"""Reload the entry when Google lists a device without entities.
 
 	Entities are built once, at setup: a device back online after weeks, or
 	missed by a failed read at start, would stay without them.
+
+	After a start from the saved copy, the first data from Google is the fast
+	start's to judge: it reloads when the layout changed, and deliberately
+	doesn't when the copy can't be updated (that would reload at every start).
+	That data becomes the baseline here; only devices listed later reload.
 	"""
 	built = devices_with_entities(coordinator.data)
+	waiting_for_fresh = [restored]
 
 	@callback
 	def _check() -> None:
+		if waiting_for_fresh[0]:
+			if getattr(coordinator, "_restored", False):
+				return  # still the saved copy
+			waiting_for_fresh[0] = False
+			built.update(devices_with_entities(coordinator.data))
+			return
 		new = devices_with_entities(coordinator.data) - built
 		if new:
 			built.update(new)

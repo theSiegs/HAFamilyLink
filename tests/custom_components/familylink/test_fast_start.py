@@ -472,4 +472,21 @@ async def test_no_reload_when_the_old_copy_cannot_be_removed(hass, hass_storage,
             patch.object(store, "async_remove", side_effect=OSError("read-only")), \
             patch.object(hass.config_entries, "async_schedule_reload") as reload:
         await _release(hass, client)
+        # Nor at the next refresh: the new-device check takes the first data
+        # from Google as its baseline after a start from the saved copy
+        await _refresh(hass, entry)
     reload.assert_not_called()
+
+
+async def test_a_device_listed_after_the_first_refresh_reloads_once(hass, hass_storage, entry, client) -> None:
+    """After a start from the saved copy, a device Google lists later still gets its entities."""
+    _save(hass_storage, entry, _saved(locked=False))
+    await _start(hass, entry)
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        await _release(hass, client)
+        reload.assert_not_called()
+        client.devices = [DEVICE_ID, "device-later"]
+        await _refresh(hass, entry)
+        await _refresh(hass, entry)
+    reload.assert_called_once_with(entry.entry_id)

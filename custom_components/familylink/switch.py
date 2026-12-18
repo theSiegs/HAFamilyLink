@@ -170,12 +170,21 @@ class FamilyLinkDeviceSwitch(CoordinatorEntity, SwitchEntity):
 		lock state is unknown (None): Google's applied limits were not read
 		since this start, and the saved one may be lifted.
 		"""
-		device = self._get_current_device()
-		return (
+		if not (
 			self.coordinator.last_update_success
 			and device_is_listed(self.coordinator.data, self._child_id, self._device_id)
-			and not (device and device.get("locked", False) is None)
+		):
+			return False
+		children = (self.coordinator.data or {}).get("children_data") or []
+		device = next(
+			(
+				d
+				for c in children if c.get("child_id") == self._child_id
+				for d in c.get("devices") or [] if d.get("id") == self._device_id
+			),
+			None,
 		)
+		return not (device and device.get("locked", False) is None)
 
 	@property
 	def icon(self) -> str:

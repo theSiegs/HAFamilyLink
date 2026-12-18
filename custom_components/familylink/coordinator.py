@@ -1209,8 +1209,11 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 		reset at midnight would let a weekly change made on Google's side
 		become the reference the next morning. A lock or unlock done from HA
 		is a decision for the day: an unlock expires at midnight, and the bypass
-		protection of the lock rule resumes; a lock holds over the night, until
-		STRICT_MODE_LOCK_UNTIL_HOUR. A lock strict mode placed itself
+		protection of the lock rule resumes; a lock holds until the end of the
+		child's bedtime that covers or follows it, as Google reports it for
+		that day (today-only changes included), or until midnight without one
+		("lock_until"; a lock stored before that holds until
+		STRICT_MODE_LOCK_UNTIL_HOUR). A lock strict mode placed itself
 		is carried over one midnight, no more: it is lifted when the
 		restriction it protects ends, and a bedtime crossing midnight ends the
 		next morning, but a lock rule switched off meanwhile must not lift a
@@ -1228,18 +1231,31 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 			kept = entry.get("date") == yesterday
 			carried = set(entry.get("carried") or [])
 			entry["date"] = today
+			lock_until = entry.get("lock_until") or {}
 			entry["devices"] = {
 				device_id: intent
 				for device_id, intent in (entry.get("devices") or {}).items()
-				if kept and intent in (DEVICE_INTENT_AUTO_LOCK, "lock") and device_id not in carried
+				if kept and device_id not in carried and (
+					intent == DEVICE_INTENT_AUTO_LOCK
+					or (intent == "lock" and lock_until.get(device_id, float("inf")) > local_now.timestamp())
+				)
 			}
 			entry["carried"] = list(entry["devices"])
 			# A quota set on one device is today's override, gone at midnight
 			entry.setdefault("values", {}).pop("device_limits", None)
-		if local_now.hour >= STRICT_MODE_LOCK_UNTIL_HOUR:
-			for device_id in entry.get("carried") or []:
-				if entry["devices"].get(device_id) == "lock":
+		lock_until = entry.setdefault("lock_until", {})
+		for device_id, intent in list(entry["devices"].items()):
+			if intent != "lock":
+				continue
+			until = lock_until.get(device_id)
+			if until is not None:
+				if until <= local_now.timestamp():
 					del entry["devices"][device_id]
+			elif local_now.hour >= STRICT_MODE_LOCK_UNTIL_HOUR and device_id in (entry.get("carried") or []):
+				del entry["devices"][device_id]  # stored before lock_until: the former rule
+		for device_id in list(lock_until):
+			if entry["devices"].get(device_id) != "lock":
+				del lock_until[device_id]
 		entry.setdefault("policies", {})
 		entry.setdefault("values", {})
 		return entry
@@ -1288,6 +1304,10 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 			return
 		entry = self._intents_for(child_id)
 		entry["devices"][device_id] = action
+		if action == "lock":
+			entry.setdefault("lock_until", {})[device_id] = self._lock_hold_until(child_id, device_id).timestamp()
+		else:
+			entry.setdefault("lock_until", {}).pop(device_id, None)
 		# When: an unlock decided before a restriction started does not cover it
 		entry.setdefault("device_at", {})[device_id] = time.time()
 		# Recorded today: no longer a lock carried over from yesterday
@@ -1295,6 +1315,26 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 			entry["carried"].remove(device_id)
 		self._save_strict_intents()
 		_LOGGER.debug(f"Strict mode: device {device_id} {action}ed from HA for child {child_id} (kept for today)")
+
+	def _lock_hold_until(self, child_id: str, device_id: str) -> datetime:
+		"""When a lock from HA stops being held: bedtime's end, else midnight.
+
+		The device's bedtime window as Google reports it for today (today-only
+		changes included, none when bedtime is off today; after an overnight
+		bedtime, tonight's): its end when it is running or still to come, so a
+		lock in the evening or during bedtime holds until the morning. Without
+		such a window, the next local midnight.
+		"""
+		now = dt_util.now()
+		data = getattr(self, "data", None) or {}
+		child = next((c for c in data.get("children_data") or [] if c.get("child_id") == child_id), None) or {}
+		window = ((child.get("devices_time_data") or {}).get(device_id) or {}).get("bedtime_window") or {}
+		end_ms = window.get("end_ms")
+		if isinstance(end_ms, (int, float)) and end_ms / 1000 > now.timestamp():
+			return datetime.fromtimestamp(end_ms / 1000, tz=now.tzinfo)
+		return dt_util.start_of_local_day(now + timedelta(days=1)) if now.tzinfo else (now + timedelta(days=1)).replace(
+			hour=0, minute=0, second=0, microsecond=0
+		)
 
 	def record_bedtime_hours(self, child_id: str | None, day: int, start: list[int], end: list[int]) -> None:
 		"""A weekly bedtime slot set from HA becomes the reference for that day (strict mode)."""

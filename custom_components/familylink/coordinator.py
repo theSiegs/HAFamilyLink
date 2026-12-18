@@ -1209,11 +1209,11 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 		reset at midnight would let a weekly change made on Google's side
 		become the reference the next morning. A lock or unlock done from HA
 		is a decision for the day: an unlock expires at midnight, and the bypass
-		protection of the lock rule resumes; a lock holds until the end of the
-		child's bedtime that covers or follows it, as Google reports it for
-		that day (today-only changes included), or until midnight without one
-		("lock_until"; a lock stored before that holds until
-		STRICT_MODE_LOCK_UNTIL_HOUR). A lock strict mode placed itself
+		protection of the lock rule resumes; a lock holds until midnight, or,
+		placed during the child's bedtime (as Google reports it for that day,
+		today-only changes included), until that bedtime ends ("lock_until";
+		a lock stored before that holds until STRICT_MODE_LOCK_UNTIL_HOUR).
+		A lock strict mode placed itself
 		is carried over one midnight, no more: it is lifted when the
 		restriction it protects ends, and a bedtime crossing midnight ends the
 		next morning, but a lock rule switched off meanwhile must not lift a
@@ -1317,20 +1317,23 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 		_LOGGER.debug(f"Strict mode: device {device_id} {action}ed from HA for child {child_id} (kept for today)")
 
 	def _lock_hold_until(self, child_id: str, device_id: str) -> datetime:
-		"""When a lock from HA stops being held: bedtime's end, else midnight.
+		"""When a lock from HA stops being held: midnight, or the end of the bedtime it was placed in.
 
-		The device's bedtime window as Google reports it for today (today-only
-		changes included, none when bedtime is off today; after an overnight
-		bedtime, tonight's): its end when it is running or still to come, so a
-		lock in the evening or during bedtime holds until the morning. Without
-		such a window, the next local midnight.
+		A lock placed while the device's bedtime runs (its window as Google
+		reports it for today: today-only changes included, none when bedtime is
+		off today) holds until that bedtime ends, also past midnight. Any other
+		lock holds until the next local midnight.
 		"""
 		now = dt_util.now()
 		data = getattr(self, "data", None) or {}
 		child = next((c for c in data.get("children_data") or [] if c.get("child_id") == child_id), None) or {}
 		window = ((child.get("devices_time_data") or {}).get(device_id) or {}).get("bedtime_window") or {}
-		end_ms = window.get("end_ms")
-		if isinstance(end_ms, (int, float)) and end_ms / 1000 > now.timestamp():
+		start_ms, end_ms = window.get("start_ms"), window.get("end_ms")
+		if (
+			isinstance(start_ms, (int, float))
+			and isinstance(end_ms, (int, float))
+			and start_ms / 1000 <= now.timestamp() < end_ms / 1000
+		):
 			return datetime.fromtimestamp(end_ms / 1000, tz=now.tzinfo)
 		return dt_util.start_of_local_day(now + timedelta(days=1)) if now.tzinfo else (now + timedelta(days=1)).replace(
 			hour=0, minute=0, second=0, microsecond=0

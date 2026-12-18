@@ -195,15 +195,26 @@ def test_a_lock_without_bedtime_holds_until_midnight(monkeypatch) -> None:
     assert not _held(coordinator, datetime(2026, 11, 4, 0, 1), clock)
 
 
-def test_a_lock_in_the_evening_holds_until_tonights_bedtime_ends(monkeypatch) -> None:
-    """Bedtime 21:00-07:00 crosses midnight: a lock at 18:00 holds until 07:00, not 21:00 or midnight."""
+def test_an_evening_lock_before_bedtime_holds_until_midnight(monkeypatch) -> None:
+    """Bedtime 21:00-07:00 is still to come at 18:00: the lock ends at midnight, bedtime covers the night."""
     from datetime import datetime
 
     clock = [datetime(2026, 11, 3, 18, 0)]
     window = _window(datetime(2026, 11, 3, 21, 0), datetime(2026, 11, 4, 7, 0))
     coordinator = _lock_coordinator(monkeypatch, clock, window)
     coordinator.record_device_intent(CHILD, DEVICE, "lock")
-    assert _held(coordinator, datetime(2026, 11, 4, 0, 30), clock)
+    assert _held(coordinator, datetime(2026, 11, 3, 23, 59), clock)
+    assert not _held(coordinator, datetime(2026, 11, 4, 0, 0), clock)
+
+
+def test_an_evening_lock_during_bedtime_holds_past_midnight(monkeypatch) -> None:
+    """Placed at 22:00 inside bedtime 21:00-07:00: held until 07:00, not midnight."""
+    from datetime import datetime
+
+    clock = [datetime(2026, 11, 3, 22, 0)]
+    window = _window(datetime(2026, 11, 3, 21, 0), datetime(2026, 11, 4, 7, 0))
+    coordinator = _lock_coordinator(monkeypatch, clock, window)
+    coordinator.record_device_intent(CHILD, DEVICE, "lock")
     assert _held(coordinator, datetime(2026, 11, 4, 6, 59), clock)
     assert not _held(coordinator, datetime(2026, 11, 4, 7, 0), clock)
 
@@ -220,16 +231,16 @@ def test_a_lock_during_bedtime_holds_until_it_ends(monkeypatch) -> None:
     assert not _held(coordinator, datetime(2026, 11, 4, 8, 30), clock)
 
 
-def test_a_lock_after_bedtime_ended_holds_until_the_next_one_ends(monkeypatch) -> None:
-    """At 09:00, after the night's bedtime, Google reports tonight's: the lock holds through it."""
+def test_a_daytime_lock_holds_until_midnight(monkeypatch) -> None:
+    """At 09:00, after the night's bedtime, with tonight's reported: midnight."""
     from datetime import datetime
 
     clock = [datetime(2026, 11, 4, 9, 0)]
     window = _window(datetime(2026, 11, 4, 21, 0), datetime(2026, 11, 5, 7, 0))
     coordinator = _lock_coordinator(monkeypatch, clock, window)
     coordinator.record_device_intent(CHILD, DEVICE, "lock")
-    assert _held(coordinator, datetime(2026, 11, 5, 6, 59), clock)
-    assert not _held(coordinator, datetime(2026, 11, 5, 7, 0), clock)
+    assert _held(coordinator, datetime(2026, 11, 4, 23, 59), clock)
+    assert not _held(coordinator, datetime(2026, 11, 5, 0, 0), clock)
 
 
 def test_a_bedtime_that_already_ended_counts_as_none(monkeypatch) -> None:
@@ -248,7 +259,7 @@ def test_a_today_only_bedtime_sets_the_end(monkeypatch) -> None:
     """A today-only bedtime (19:00-06:00, Google's window for today) decides, not the weekly row."""
     from datetime import datetime
 
-    clock = [datetime(2026, 11, 3, 17, 0)]
+    clock = [datetime(2026, 11, 3, 20, 0)]
     window = _window(datetime(2026, 11, 3, 19, 0), datetime(2026, 11, 4, 6, 0))
     coordinator = _lock_coordinator(monkeypatch, clock, window)
     coordinator.record_device_intent(CHILD, DEVICE, "lock")
@@ -288,7 +299,7 @@ def test_a_vanished_lock_is_relocked_only_while_held(monkeypatch) -> None:
     """Within the hold, a lock lifted elsewhere is countered; after it, strict mode lets it be."""
     from datetime import datetime
 
-    clock = [datetime(2026, 11, 3, 18, 0)]
+    clock = [datetime(2026, 11, 3, 22, 0)]
     window = _window(datetime(2026, 11, 3, 21, 0), datetime(2026, 11, 4, 7, 0))
     coordinator = _lock_coordinator(monkeypatch, clock, window)
     coordinator.record_device_intent(CHILD, DEVICE, "lock")

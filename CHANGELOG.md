@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [Unreleased]
 
 ### Changed
+- **A lock placed from Home Assistant holds until midnight, or until the end of the bedtime it was placed in** (tamper protection). It held until 7:00 the next morning, whatever the child's bedtime: a bedtime ending at 08:00 outlasted it, and a lock placed in the afternoon still held the next morning. A lock placed while the child's bedtime runs (Google's window for that day, today-only changes included) now holds until that bedtime ends, also past midnight; any other lock holds until midnight, as an unlock does. Bedtime already covers the night, so an evening lock that ends at midnight before bedtime starts changes nothing for the child. A lock stored before this version keeps the 7:00 rule once.
 - **The setup form names the authentication source in the language of Home Assistant** (detected server, local file, manual server), in the seven languages of the integration. Polish wording from @siwybug (#282).
 
 ## [2.11.0] - 2026-12-19

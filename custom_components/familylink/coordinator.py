@@ -40,6 +40,8 @@ from .const import (
 	DEFAULT_UPDATE_INTERVAL,
 	FRESH_DATA_WAIT,
 	LAST_DATA_SAVE_INTERVAL,
+	LOCATION_EMPTY_READS,
+	LOCATION_EMPTY_SECONDS,
 	MAX_PARALLEL_CHILDREN,
 	DEVICE_LOCK_ACTION,
 	DEVICE_UNLOCK_ACTION,
@@ -179,6 +181,7 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 	"""Class to manage fetching data from the Family Link API."""
 
 	_fail_logged: dict[str, float] | None = None  # failed read -> when it was last warned about
+	_empty_locations: dict[str, tuple[float, int]] | None = None  # child_id -> (first empty answer, how many in a row)
 	_last_known_data: dict[str, Any] | None = None  # set in __init__, here for coordinators built bare
 	_last_known_at: datetime | None = None
 	# Unlock overrides countered, "child:device:date" -> {override_id: "HH:MM"} (lock bypass notification)
@@ -493,6 +496,31 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 			{},
 		)
 		return child, (child if self._recent_data() is not None else {})
+
+	def _location_or_last(
+		self, child_id: str, location: dict[str, Any] | None, last: dict[str, Any] | None
+	) -> dict[str, Any] | None:
+		"""The position read, or the last one while Google's empty answers may be a hiccup.
+
+		Google now and then answers without a position for one refresh, then
+		gives the same position again: taken at face value, the tracker went to
+		unknown and back, and fired zone automations. The position is cleared
+		once the empty answers go on for LOCATION_EMPTY_READS reads and
+		LOCATION_EMPTY_SECONDS (sharing switched off). Both, because the
+		refreshes that follow an action come seconds apart.
+		"""
+		if self._empty_locations is None:
+			self._empty_locations = {}
+		if location:
+			self._empty_locations.pop(child_id, None)
+			return location
+		now = time.monotonic()
+		since, count = self._empty_locations.get(child_id, (now, 0))
+		count += 1
+		self._empty_locations[child_id] = (since, count)
+		if count >= LOCATION_EMPTY_READS and now - since >= LOCATION_EMPTY_SECONDS:
+			return None
+		return last
 
 	def _day_cache(self, child_id: str, read: str, cached_today: dict[str, Any]) -> dict[str, Any]:
 		"""cached_today while that read itself is recent: today, less than 15 min ago.
@@ -963,6 +991,7 @@ class FamilyLinkDataUpdateCoordinator(DataUpdateCoordinator):
 								break
 					location["source_device_name"] = source_device_name
 					_LOGGER.debug(f"Fetched location for {child_name}")
+				location = self._location_or_last(child_id, location, cached_child.get("location"))
 			except SessionExpiredError:
 				raise  # Re-raise to trigger auth notification
 			except Exception as err:

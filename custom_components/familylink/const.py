@@ -52,6 +52,8 @@ CAPS_BONUS: Final = (CAP_UNLOCK_FOR, CAP_UNLOCK_UNTIL_DEADLINE)
 DEFAULT_UPDATE_INTERVAL: Final = 60  # seconds
 # Chrome site lists (websites:listRestrictions) change rarely: re-read every 15 min
 WEBSITES_REFRESH: Final = 900  # seconds
+LOCATION_EMPTY_READS: Final = 3  # answers without a position in a row before the last one is cleared...
+LOCATION_EMPTY_SECONDS: Final = 120  # ...and for that long: a position missing from one answer is usually back in the next
 MIN_UPDATE_INTERVAL: Final = 30  # seconds
 MAX_UPDATE_INTERVAL: Final = 3600  # seconds
 DEFAULT_TIMEOUT: Final = 30  # seconds

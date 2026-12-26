@@ -11,6 +11,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Changed
 - **The setup form names the authentication source in the language of Home Assistant** (detected server, local file, manual server), in the seven languages of the integration. Polish wording from @siwybug (#282).
 
+### Fixed
+- **A child's tracker no longer goes to unknown for one refresh.** Google now and then answers without a position, then gives the same one again: the tracker went to unknown and back, and zone automations fired. The last position is now kept until 3 answers in a row, over at least 2 minutes, come without one. Its `location_timestamp` stays the time of the position itself. Location sharing switched off therefore shows as unknown about 2 minutes later than before.
+
 ## [2.11.0] - 2026-12-19
 
 ### Added
